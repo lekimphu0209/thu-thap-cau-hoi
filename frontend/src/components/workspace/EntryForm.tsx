@@ -20,6 +20,9 @@ const MAX_SCOPE_ITEMS = 10
 const REQUIRED_SPECIALTY_MESSAGE = 'Chọn ít nhất 1 chuyên khoa liên quan'
 const REQUIRED_FIELD_MESSAGE = 'Thông tin này cần được điền'
 const REQUIRED_CITATION_MESSAGE = 'Cần ít nhất 1 trích dẫn bắt buộc (REQUIRED)'
+const UNFINISHED_CITATION_MESSAGE = 'Có trích dẫn chưa điền xong, hãy điền nốt hoặc bấm Xóa ở trích dẫn đó'
+const MAX_TOPIC_LENGTH = 500
+const MAX_ANNOTATOR_NAME_LENGTH = 255
 
 const AUTOSAVE_DELAY = 1500
 const DRAFT_VERSION = 1
@@ -113,7 +116,15 @@ interface FormState {
   citations: CitationInput[]
 }
 
-type FormErrorKey = 'query' | 'diseaseOrTopic' | 'relatedSpecialties' | 'annotatorName' | 'citations' | AnswerField['key']
+type FormErrorKey =
+  | 'query'
+  | 'diseaseOrTopic'
+  | 'relatedSpecialties'
+  | 'expectedBehavior'
+  | 'reviewStatus'
+  | 'annotatorName'
+  | 'citations'
+  | AnswerField['key']
 type FormErrors = Partial<Record<FormErrorKey, string>> & { citationErrors?: CitationErrors[] }
 
 function blankForm(
@@ -257,11 +268,29 @@ function validateField(value: string): string | null {
   return null
 }
 
+function validateCitation(citation: CitationInput): CitationErrors {
+  const errors: CitationErrors = {}
+  if (!citation.guideline_document_id) errors.document = 'Vui lòng chọn tài liệu.'
+  if (!citation.guideline_section_id) errors.section = 'Vui lòng chọn section.'
+  if (!citation.texts.some(hasContent)) errors.texts = 'Cần ít nhất 1 ý trích dẫn.'
+  return errors
+}
+
+function hasContent(text: { content: string }): boolean {
+  return text.content.trim().length > 0
+}
+
+function isStarted(citation: CitationInput): boolean {
+  return citation.guideline_document_id > 0
+}
+
 function validateForm(form: FormState): FormErrors {
   const errors: FormErrors = {}
   if (!form.query.trim()) errors.query = REQUIRED_FIELD_MESSAGE
   if (!form.diseaseOrTopic.trim()) errors.diseaseOrTopic = REQUIRED_FIELD_MESSAGE
   if (form.relatedSpecialties.length === 0) errors.relatedSpecialties = REQUIRED_SPECIALTY_MESSAGE
+  if (!form.expectedBehavior) errors.expectedBehavior = REQUIRED_FIELD_MESSAGE
+  if (!form.reviewStatus) errors.reviewStatus = REQUIRED_FIELD_MESSAGE
   if (!form.annotatorName.trim()) errors.annotatorName = REQUIRED_FIELD_MESSAGE
 
   for (const field of ANSWER_FIELDS) {
@@ -269,26 +298,12 @@ function validateForm(form: FormState): FormErrors {
     if (error) errors[field.key] = error
   }
 
-  const citationErrors: CitationErrors[] = form.citations.map((c) => {
-    const cErrors: CitationErrors = {}
-    if (!c.guideline_document_id) cErrors.document = 'Vui lòng chọn tài liệu.'
-    if (!c.guideline_section_id) cErrors.section = 'Vui lòng chọn section.'
-    if (!c.texts.some((t) => t.content.trim().length > 0)) {
-      cErrors.texts = 'Cần ít nhất 1 ý trích dẫn.'
-    }
-    return cErrors
-  })
-
-  const validCitations = form.citations.filter(
-    (c, i) =>
-      c.guideline_document_id > 0 &&
-      c.guideline_section_id > 0 &&
-      c.texts.some((t) => t.content.trim().length > 0) &&
-      Object.keys(citationErrors[i]).length === 0
-  )
-  const hasRequired = validCitations.some((c) => c.citation_type === 'REQUIRED')
-  if (!hasRequired) {
-    errors.citations = REQUIRED_CITATION_MESSAGE
+  const citationErrors = form.citations.map(validateCitation)
+  const isComplete = (index: number) => Object.keys(citationErrors[index]).length === 0
+  const hasRequired = form.citations.some((c, i) => c.citation_type === 'REQUIRED' && isComplete(i))
+  const hasUnfinished = form.citations.some((c, i) => isStarted(c) && !isComplete(i))
+  if (!hasRequired || hasUnfinished) {
+    errors.citations = hasRequired ? UNFINISHED_CITATION_MESSAGE : REQUIRED_CITATION_MESSAGE
     if (form.citations.length > 0) {
       errors.citationErrors = citationErrors
     }
@@ -326,6 +341,10 @@ function FieldError({ message }: { message?: string }) {
   return <div className="field-error-text">{message}</div>
 }
 
+function EmptyOption({ value }: { value: string }) {
+  return value ? null : <option value="">— Chọn —</option>
+}
+
 function WordCounter({ value }: { value: string }) {
   const words = countWords(value)
   const withinRange = words >= MIN_WORDS && words <= MAX_WORDS
@@ -361,6 +380,7 @@ function EntryFormImpl(
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
   const [restoredAt, setRestoredAt] = useState<number | null>(null)
   const dirtyRef = useRef(false)
+  const cardRef = useRef<HTMLDivElement>(null)
 
   const draftKey = user ? buildDraftKey(user.user_id, subgroup.subgroup_id, editingEntry?.entry_id) : ''
 
@@ -402,6 +422,14 @@ function EntryFormImpl(
     }, AUTOSAVE_DELAY)
     return () => clearTimeout(timer)
   }, [form, draftKey])
+
+  useEffect(() => {
+    const hasFieldErrors = Object.keys(fieldErrors).length > 0
+    if (!hasFieldErrors && !errorMessage) return
+    cardRef.current
+      ?.querySelector(hasFieldErrors ? '.has-error, .field-error-text' : '.alert-error')
+      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [fieldErrors, errorMessage])
 
   function clearDraft() {
     if (!draftKey) return
@@ -466,12 +494,9 @@ function EntryFormImpl(
       annotator_name: form.annotatorName,
       review_status: form.reviewStatus,
       note_for_expert: form.noteForExpert.trim() || null,
-      citations: form.citations.filter(
-        (c) =>
-          c.guideline_document_id > 0 &&
-          c.guideline_section_id > 0 &&
-          c.texts.some((t) => t.content.trim().length > 0)
-      ),
+      citations: form.citations
+        .filter(isStarted)
+        .map((citation) => ({ ...citation, texts: citation.texts.filter(hasContent) })),
     }
     try {
       await onSubmit(payload)
@@ -492,7 +517,7 @@ function EntryFormImpl(
   const isEditing = editingEntry !== null
 
   return (
-    <div className="card">
+    <div className="card" ref={cardRef}>
       <div className="entry-form-header" style={{ flexWrap: 'wrap', gap: 12 }}>
         <h3>{isEditing ? '✎ Chỉnh sửa câu hỏi' : '➕ Thêm câu hỏi mới'}</h3>
         <div className="flex items-center gap-3" style={{ marginLeft: 'auto' }}>
@@ -594,6 +619,7 @@ function EntryFormImpl(
               suggestions={suggestedDiseases}
               fallbackSuggestions={allDiseases}
               placeholder="Tìm hoặc nhập tên bệnh"
+              maxLength={MAX_TOPIC_LENGTH}
               invalid={Boolean(fieldErrors.diseaseOrTopic)}
             />
             <FieldError message={fieldErrors.diseaseOrTopic} />
@@ -606,16 +632,18 @@ function EntryFormImpl(
             Hành vi kỳ vọng của chatbot <RequiredMark />
           </label>
           <select
-            className="form-select"
+            className={`form-select${fieldErrors.expectedBehavior ? ' has-error' : ''}`}
             value={form.expectedBehavior}
             onChange={(event) => update('expectedBehavior', event.target.value)}
           >
+            <EmptyOption value={form.expectedBehavior} />
             {expectedBehaviors.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
             ))}
           </select>
+          <FieldError message={fieldErrors.expectedBehavior} />
         </div>
 
         <div className="form-group">
@@ -698,6 +726,7 @@ function EntryFormImpl(
               type="text"
               className={`form-input${fieldErrors.annotatorName ? ' has-error' : ''}`}
               value={form.annotatorName}
+              maxLength={MAX_ANNOTATOR_NAME_LENGTH}
               onChange={(event) => update('annotatorName', event.target.value)}
             />
             <FieldError message={fieldErrors.annotatorName} />
@@ -705,16 +734,18 @@ function EntryFormImpl(
           <div className="form-group">
             <label className="form-label">Trạng thái duyệt</label>
             <select
-              className="form-select"
+              className={`form-select${fieldErrors.reviewStatus ? ' has-error' : ''}`}
               value={form.reviewStatus}
               onChange={(event) => update('reviewStatus', event.target.value)}
             >
+              <EmptyOption value={form.reviewStatus} />
               {reviewStatuses.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
               ))}
             </select>
+            <FieldError message={fieldErrors.reviewStatus} />
           </div>
         </div>
 

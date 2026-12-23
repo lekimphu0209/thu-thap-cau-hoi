@@ -29,6 +29,13 @@ async def search_documents(
     return [GuidelineDocumentOut.model_validate(doc) for doc in docs]
 
 
+@router.get("/{doc_id}", response_model=GuidelineDocumentOut, summary="Get a synced guideline document")
+async def get_document(
+    doc_id: int, service: GuidelineServiceDep, current_user: DoctorUser
+) -> GuidelineDocumentOut:
+    return GuidelineDocumentOut.model_validate(await service.get_document(doc_id))
+
+
 @router.get("/{doc_id}/sections", response_model=list[GuidelineSectionOut], summary="List sections for a document")
 async def list_sections(
     doc_id: int,

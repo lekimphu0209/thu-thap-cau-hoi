@@ -11,6 +11,7 @@ interface SuggestInputProps {
   suggestions: readonly string[]
   fallbackSuggestions: readonly string[]
   placeholder: string
+  maxLength?: number
   invalid?: boolean
 }
 
@@ -25,6 +26,7 @@ export default function SuggestInput({
   suggestions,
   fallbackSuggestions,
   placeholder,
+  maxLength,
   invalid = false,
 }: SuggestInputProps) {
   const [open, setOpen] = useState(false)
@@ -82,6 +84,7 @@ export default function SuggestInput({
         aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
         value={value}
         placeholder={placeholder}
+        maxLength={maxLength}
         onChange={(event) => {
           onChange(event.target.value)
           setActiveIndex(NO_SELECTION)

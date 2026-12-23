@@ -18,6 +18,7 @@ export default function DocumentSearchSelect({
 }: DocumentSearchSelectProps) {
   const [search, setSearch] = useState('')
   const [documents, setDocuments] = useState<GuidelineDocument[]>([])
+  const [selectedDocument, setSelectedDocument] = useState<GuidelineDocument | null>(null)
   const [loading, setLoading] = useState(false)
   const timerRef = useRef<number | null>(null)
 
@@ -43,24 +44,24 @@ export default function DocumentSearchSelect({
   }, [search])
 
   useEffect(() => {
-    if (!selectedDocId) return
-    const fetchOne = async () => {
-      try {
-        const res = await guidelinesApi.searchDocuments({ q: '', limit: 50 })
-        const found = res.data.find((d) => d.doc_id === selectedDocId)
-        if (found) {
-          setDocuments((prev) => (prev.some((d) => d.doc_id === found.doc_id) ? prev : [...prev, found]))
-        }
-      } catch {
-        // ignore
-      }
+    if (!selectedDocId || selectedDocument?.doc_id === selectedDocId) return
+    let active = true
+    guidelinesApi
+      .getDocument(selectedDocId)
+      .then((res) => {
+        if (active) setSelectedDocument(res.data)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
     }
-    fetchOne()
-  }, [selectedDocId])
+  }, [selectedDocId, selectedDocument])
 
   const handleSelect = (item: { id: number }) => {
     const doc = documents.find((d) => d.doc_id === item.id)
-    if (doc) onSelect(doc)
+    if (!doc) return
+    setSelectedDocument(doc)
+    onSelect(doc)
   }
 
   const handleClear = () => {
@@ -68,16 +69,17 @@ export default function DocumentSearchSelect({
     onClear()
   }
 
-  const items = documents.map((doc) => ({
+  const toItem = (doc: GuidelineDocument) => ({
     id: doc.doc_id,
     label: doc.title,
     subLabel: [doc.publisher, doc.version_label].filter(Boolean).join(' · '),
-  }))
+  })
 
   return (
     <Combobox
       value={selectedDocId}
-      items={items}
+      items={documents.map(toItem)}
+      selectedItem={selectedDocument?.doc_id === selectedDocId ? toItem(selectedDocument) : undefined}
       searchValue={search}
       onSearchChange={setSearch}
       onSelect={handleSelect}

@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError, ValidationFailedError
@@ -73,11 +74,12 @@ class SurveyService:
     async def get_or_create(self, doctor_id: int, *, lock: bool = False) -> DoctorSurvey:
         survey = await self._find(doctor_id, lock=lock)
         if survey is None:
-            survey = DoctorSurvey(
-                doctor_id=doctor_id, version=QUESTIONNAIRE.version, answers={}
+            await self.db.execute(
+                insert(DoctorSurvey)
+                .values(doctor_id=doctor_id, version=QUESTIONNAIRE.version, answers={})
+                .on_conflict_do_nothing(index_elements=[DoctorSurvey.doctor_id])
             )
-            self.db.add(survey)
-            await self._persist(survey)
+            survey = await self._find(doctor_id, lock=lock)
         return survey
 
     async def save_draft(self, doctor_id: int, answers: dict) -> DoctorSurvey:

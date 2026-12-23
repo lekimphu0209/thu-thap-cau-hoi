@@ -3,6 +3,8 @@ import { guidelinesApi } from '../../api/guidelinesApi'
 import type { GuidelineSection } from '../../lib/types'
 import Combobox from './Combobox.tsx'
 
+const MAX_SECTIONS = 500
+
 interface SectionSelectProps {
   docId: number | null
   selectedSectionId: number | null
@@ -20,6 +22,7 @@ export default function SectionSelect({
 }: SectionSelectProps) {
   const [search, setSearch] = useState('')
   const [sections, setSections] = useState<GuidelineSection[]>([])
+  const [selectedSection, setSelectedSection] = useState<GuidelineSection | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const timerRef = useRef<number | null>(null)
@@ -37,7 +40,7 @@ export default function SectionSelect({
       setLoading(true)
       setError(null)
       try {
-        const res = await guidelinesApi.listSections(docId, { search })
+        const res = await guidelinesApi.listSections(docId, { search, limit: MAX_SECTIONS })
         setSections(res.data)
       } catch {
         setSections([])
@@ -54,6 +57,11 @@ export default function SectionSelect({
       if (timerRef.current) window.clearTimeout(timerRef.current)
     }
   }, [docId, search])
+
+  useEffect(() => {
+    const found = sections.find((section) => section.section_id === selectedSectionId)
+    if (found) setSelectedSection(found)
+  }, [sections, selectedSectionId])
 
   const handleSelect = (item: { id: number }) => {
     const section = sections.find((s) => s.section_id === item.id)
@@ -75,7 +83,7 @@ export default function SectionSelect({
   const previewFrom = (text: string) =>
     text.length > 140 ? `${text.slice(0, 140)}…` : text
 
-  const items = sections.map((section) => {
+  const toItem = (section: GuidelineSection) => {
     const heading = section.heading?.trim()
     const path = section.section_path?.trim()
     const label = heading || (path ? formatPath(path) : `Mục ${section.section_id}`)
@@ -89,13 +97,14 @@ export default function SectionSelect({
       label,
       subLabel,
     }
-  })
+  }
 
   return (
     <div style={{ width: '100%' }}>
       <Combobox
         value={selectedSectionId}
-        items={items}
+        items={sections.map(toItem)}
+        selectedItem={selectedSection?.section_id === selectedSectionId ? toItem(selectedSection) : undefined}
         searchValue={search}
         onSearchChange={setSearch}
         onSelect={handleSelect}

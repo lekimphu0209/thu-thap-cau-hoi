@@ -3,6 +3,7 @@ import type { SurveyAnswerValue, SurveyQuestion } from '../../lib/types'
 import SearchableSelect from './SearchableSelect'
 
 const OTHER_LABEL = 'Khác (vui lòng ghi rõ)'
+const MAX_SIGNATURE_LENGTH = 255
 
 interface QuestionFieldProps {
   question: SurveyQuestion
@@ -64,6 +65,7 @@ export default function QuestionField({
           className={`form-input${error ? ' has-error' : ''}`}
           value={typeof value === 'string' ? value : ''}
           placeholder={question.placeholder ?? 'VD: BS. Nguyễn Văn A'}
+          maxLength={question.control === 'signature' ? MAX_SIGNATURE_LENGTH : undefined}
           onChange={(event) => onChange(event.target.value)}
         />
       )}

@@ -201,6 +201,7 @@ a:hover {
 }
 
 .form-input.has-error,
+.form-select.has-error,
 .form-textarea.has-error {
   border-color: var(--danger);
 }

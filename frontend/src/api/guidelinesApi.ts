@@ -8,6 +8,8 @@ export const guidelinesApi = {
   searchDocuments: (params?: { q?: string; limit?: number }) =>
     api.get<GuidelineDocument[]>('/guidelines/documents/search', { params }),
 
-  listSections: (docId: number, params?: { search?: string }) =>
+  getDocument: (docId: number) => api.get<GuidelineDocument>(`/guidelines/documents/${docId}`),
+
+  listSections: (docId: number, params?: { search?: string; limit?: number }) =>
     api.get<GuidelineSection[]>(`/guidelines/documents/${docId}/sections`, { params }),
 }

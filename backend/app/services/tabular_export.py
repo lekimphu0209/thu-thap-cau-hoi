@@ -2,8 +2,11 @@ import csv
 import io
 
 from openpyxl import Workbook
+from openpyxl.cell.cell import TYPE_FORMULA, TYPE_STRING
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
+
+from app.core.labels import clean_text
 
 DEFAULT_WIDTH = 24
 WIDE_WIDTH = 60
@@ -36,7 +39,10 @@ class TabularExporter:
             cell.font = Font(bold=True)
 
         for row in rows:
-            sheet.append([row.get(column, "") for column in self.columns])
+            sheet.append([self._cell_value(row.get(column, "")) for column in self.columns])
+            for cell in sheet[sheet.max_row]:
+                if cell.data_type == TYPE_FORMULA:
+                    cell.data_type = TYPE_STRING
 
         for index, column in enumerate(self.columns, start=1):
             width = WIDE_WIDTH if column in self.wide_columns else DEFAULT_WIDTH
@@ -46,3 +52,7 @@ class TabularExporter:
         buffer = io.BytesIO()
         workbook.save(buffer)
         return buffer.getvalue()
+
+    @staticmethod
+    def _cell_value(value):
+        return clean_text(value) if isinstance(value, str) else value

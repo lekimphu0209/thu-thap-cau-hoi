@@ -10,6 +10,7 @@ export interface ComboboxItem {
 interface ComboboxProps {
   value: number | null
   items: ComboboxItem[]
+  selectedItem?: ComboboxItem
   searchValue: string
   onSearchChange: (value: string) => void
   onSelect: (item: ComboboxItem) => void
@@ -26,6 +27,7 @@ interface ComboboxProps {
 export default function Combobox({
   value,
   items,
+  selectedItem,
   searchValue,
   onSearchChange,
   onSelect,
@@ -43,7 +45,7 @@ export default function Combobox({
   const containerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const selected = items.find((item) => item.id === value) ?? null
+  const selected = items.find((item) => item.id === value) ?? selectedItem ?? null
 
   useEffect(() => {
     if (open) {

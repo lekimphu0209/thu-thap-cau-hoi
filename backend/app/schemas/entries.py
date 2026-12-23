@@ -5,10 +5,12 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from app.core.labels import canonical_label
+from app.core.labels import canonical_label, clean_text
 
 MAX_SCOPE_ITEMS = 10
 MAX_SCOPE_LABEL_LENGTH = 100
+MAX_TOPIC_LENGTH = 500
+MAX_ANNOTATOR_NAME_LENGTH = 255
 
 
 def _word_count(value: str) -> int:
@@ -35,8 +37,15 @@ def _normalize_scope_labels(values: list[str]) -> list[str]:
 ScopeLabels = Annotated[list[str], AfterValidator(_normalize_scope_labels)]
 
 
-class CitationTextIn(BaseModel):
-    content: str = Field(min_length=1)
+class EntryInput(BaseModel):
+    @field_validator("*", mode="before")
+    @classmethod
+    def _clean_text(cls, value: object) -> object:
+        return clean_text(value) if isinstance(value, str) else value
+
+
+class CitationTextIn(EntryInput):
+    content: str
 
 
 class CitationTextOut(BaseModel):
@@ -48,7 +57,7 @@ class CitationTextOut(BaseModel):
     order_index: int
 
 
-class CitationIn(BaseModel):
+class CitationIn(EntryInput):
     citation_type: str
     guideline_document_id: int
     guideline_section_id: int
@@ -75,7 +84,7 @@ class CitationOut(BaseModel):
     order_index: int
 
 
-class RequiredAnswerPointIn(BaseModel):
+class RequiredAnswerPointIn(EntryInput):
     content: str = Field(min_length=1)
 
 
@@ -87,21 +96,21 @@ class RequiredAnswerPointOut(BaseModel):
     order_index: int
 
 
-class QaEntryUpsertRequest(BaseModel):
+class QaEntryUpsertRequest(EntryInput):
     subgroup_id: int
     role: str
-    disease_or_topic: str
+    disease_or_topic: str = Field(max_length=MAX_TOPIC_LENGTH)
     related_specialties: ScopeLabels = Field(default_factory=list)
     query: str = Field(min_length=1)
-    expected_behavior: str
+    expected_behavior: str = Field(min_length=1)
     evidence: str
     finding: str
     impression: str
     conclusion: str
     required_answer_points: list[RequiredAnswerPointIn] = Field(default_factory=list)
     safety_notes: str | None = None
-    annotator_name: str
-    review_status: str = "draft"
+    annotator_name: str = Field(max_length=MAX_ANNOTATOR_NAME_LENGTH)
+    review_status: str = Field(default="draft", min_length=1)
     note_for_expert: str | None = None
     citations: list[CitationIn] = Field(default_factory=list)
 

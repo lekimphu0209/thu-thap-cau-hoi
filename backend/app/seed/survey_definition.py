@@ -1,7 +1,10 @@
 from dataclasses import dataclass, field
 
+from app.core.labels import clean_text
+
 OTHER_VALUE = "__other__"
 OTHER_SUFFIX = "__other"
+MAX_SIGNATURE_LENGTH = 255
 
 CONTROL_RADIO = "radio"
 CONTROL_SELECT = "select"
@@ -442,11 +445,17 @@ class Questionnaire:
         allowed: dict = {}
         for code, question in self._by_code.items():
             if code in answers:
-                allowed[code] = answers[code]
+                allowed[code] = self._clean(answers[code])
             other_key = f"{code}{OTHER_SUFFIX}"
             if question.allow_other and other_key in answers:
-                allowed[other_key] = answers[other_key]
+                allowed[other_key] = self._clean(answers[other_key])
         return allowed
+
+    @classmethod
+    def _clean(cls, value):
+        if isinstance(value, list):
+            return [cls._clean(item) for item in value]
+        return clean_text(value) if isinstance(value, str) else value
 
     def validate(self, answers: dict) -> dict[str, str]:
         errors: dict[str, str] = {}
@@ -465,6 +474,8 @@ class Questionnaire:
         if question.control == CONTROL_SIGNATURE:
             if not isinstance(value, str) or not value.strip():
                 return "Vui lòng nhập họ tên đầy đủ."
+            if len(value.strip()) > MAX_SIGNATURE_LENGTH:
+                return f"Họ tên tối đa {MAX_SIGNATURE_LENGTH} ký tự."
             return None
 
         if question.control == CONTROL_TEXT:
