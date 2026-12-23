@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Check, CloudOff, Loader2, ShieldCheck } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Navigate } from 'react-router-dom'
 import QuestionField from '../components/survey/QuestionField'
 import Toast from '../components/Toast'
 import TopBar from '../components/TopBar'
@@ -13,9 +13,8 @@ import { useAuth } from '../store/auth'
 
 export default function SurveyPage() {
   const { user, refreshUser } = useAuth()
-  const navigate = useNavigate()
   const { toastMessage, showToast } = useToast()
-  const { definition, answers, loading, saveState, setAnswer, submit } = useSurvey({
+  const { definition, survey, answers, loading, saveState, setAnswer, submit } = useSurvey({
     consent_signature: user?.full_name ?? '',
     primary_specialty: user?.specialty ?? '',
   })
@@ -27,6 +26,12 @@ export default function SurveyPage() {
   const sections = definition?.sections ?? []
   const section = sections[stepIndex]
   const alreadyCompleted = user?.survey_completed === true
+  const surveyCompleted = survey?.status === 'completed'
+
+  useEffect(() => {
+    if (!surveyCompleted || alreadyCompleted) return
+    refreshUser().catch((error) => showToast(extractErrorMessage(error, 'Không thể tải lại tài khoản.')))
+  }, [surveyCompleted, alreadyCompleted, refreshUser, showToast])
 
   const progress = useMemo(() => {
     if (!definition) return { answered: 0, total: 0, pct: 0 }
@@ -88,8 +93,6 @@ export default function SurveyPage() {
     setSubmitting(true)
     try {
       await submit()
-      await refreshUser()
-      navigate('/workspace', { replace: true })
     } catch (error) {
       showToast(extractErrorMessage(error, 'Không thể gửi khảo sát.'))
     } finally {
@@ -210,7 +213,7 @@ export default function SurveyPage() {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={submitting}
+                disabled={submitting || surveyCompleted}
                 onClick={handleSubmit}
               >
                 <Check size={14} /> {submitting ? 'Đang gửi...' : 'Hoàn thành khảo sát'}

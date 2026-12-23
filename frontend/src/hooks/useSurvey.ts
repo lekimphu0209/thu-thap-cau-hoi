@@ -76,7 +76,10 @@ export function useSurvey(defaults: SurveyAnswers = {}): UseSurveyResult {
       setSaveState('saved')
       return response.data
     } catch (error) {
-      setSaveState('error')
+      await surveyApi
+        .saveDraft(answers)
+        .then(() => setSaveState('saved'))
+        .catch(() => setSaveState('error'))
       throw error
     }
   }, [answers])

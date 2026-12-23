@@ -19,12 +19,12 @@ from app.seed.survey_definition import (
     OTHER_SUFFIX,
     OTHER_VALUE,
     QUESTIONNAIRE,
-    SPECIALTY_QUESTION_CODE,
 )
 from app.services.auth_service import AuthService
 from app.services.catalog_service import CatalogService
 
 CONSENT_SIGNATURE_CODE = "consent_signature"
+MAX_LABELS_IN_ERROR = 3
 
 
 class SurveyService:
@@ -54,7 +54,7 @@ class SurveyService:
                             control=question.control,
                             options=(
                                 specialties
-                                if question.code == SPECIALTY_QUESTION_CODE
+                                if question.catalog_options
                                 else list(question.options)
                             ),
                             required=question.required,
@@ -97,18 +97,29 @@ class SurveyService:
         sanitized = QUESTIONNAIRE.sanitize(answers)
         errors = QUESTIONNAIRE.validate(sanitized)
         if errors:
-            raise ValidationFailedError(
-                "Khảo sát chưa hợp lệ: còn " + str(len(errors)) + " mục cần hoàn thiện."
-            )
+            raise ValidationFailedError(self._error_message(errors))
 
         survey.answers = sanitized
         survey.version = QUESTIONNAIRE.version
-        survey.consent_signature = self._signature(sanitized)
+        await self.complete(survey, datetime.now(timezone.utc))
+        return survey
+
+    async def ready_drafts(self) -> list[DoctorSurvey]:
+        stmt = (
+            select(DoctorSurvey)
+            .where(DoctorSurvey.status == STATUS_IN_PROGRESS)
+            .order_by(DoctorSurvey.doctor_id)
+            .with_for_update()
+        )
+        drafts = (await self.db.execute(stmt)).scalars().all()
+        return [draft for draft in drafts if not QUESTIONNAIRE.validate(draft.answers)]
+
+    async def complete(self, survey: DoctorSurvey, completed_at: datetime) -> None:
+        survey.consent_signature = self._signature(survey.answers)
         survey.consent_agreed = True
         survey.status = STATUS_COMPLETED
-        survey.completed_at = datetime.now(timezone.utc)
+        survey.completed_at = completed_at
         await self._persist(survey)
-        return survey
 
     async def build_overview(self) -> SurveyOverviewOut:
         stmt = (
@@ -153,6 +164,16 @@ class SurveyService:
     async def _find(self, doctor_id: int) -> DoctorSurvey | None:
         stmt = select(DoctorSurvey).where(DoctorSurvey.doctor_id == doctor_id)
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    @staticmethod
+    def _error_message(errors: dict[str, str]) -> str:
+        labels = [
+            question.label.rstrip(".") for question in QUESTIONNAIRE.questions if question.code in errors
+        ]
+        listed = "; ".join(labels[:MAX_LABELS_IN_ERROR])
+        hidden = len(labels) - MAX_LABELS_IN_ERROR
+        suffix = f" và {hidden} mục khác" if hidden > 0 else ""
+        return f"Khảo sát chưa hợp lệ, cần kiểm tra lại: {listed}{suffix}."
 
     @staticmethod
     def _signature(answers: dict) -> str | None:

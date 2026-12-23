@@ -2,7 +2,6 @@ from dataclasses import dataclass, field
 
 OTHER_VALUE = "__other__"
 OTHER_SUFFIX = "__other"
-SPECIALTY_QUESTION_CODE = "primary_specialty"
 
 CONTROL_RADIO = "radio"
 CONTROL_SELECT = "select"
@@ -27,6 +26,7 @@ class Question:
     help_text: str | None = None
     placeholder: str | None = None
     scale_labels: tuple[str, ...] = ()
+    catalog_options: bool = False
 
 
 @dataclass(frozen=True)
@@ -228,10 +228,11 @@ DEMOGRAPHICS_SECTION = Section(
             options=("Dưới 5 năm", "5 – 10 năm", "11 – 15 năm", "16 – 20 năm", "Trên 20 năm"),
         ),
         Question(
-            code=SPECIALTY_QUESTION_CODE,
+            code="primary_specialty",
             label="Chuyên khoa chính",
             control=CONTROL_SEARCH_SELECT,
             allow_other=True,
+            catalog_options=True,
         ),
         Question(
             code="facility_name",
@@ -491,7 +492,6 @@ class Questionnaire:
         return None
 
     def _validate_choices(self, question: Question, values: list, answers: dict) -> str | None:
-        allowed = set(question.options)
         for item in values:
             if item == OTHER_VALUE:
                 if not question.allow_other:
@@ -499,9 +499,15 @@ class Questionnaire:
                 other_text = answers.get(f"{question.code}{OTHER_SUFFIX}")
                 if not isinstance(other_text, str) or not other_text.strip():
                     return "Vui lòng nhập nội dung cho mục Khác."
-            elif item not in allowed:
+            elif not self._accepts_choice(question, item):
                 return "Giá trị không hợp lệ."
         return None
+
+    @staticmethod
+    def _accepts_choice(question: Question, item) -> bool:
+        if question.catalog_options:
+            return isinstance(item, str) and bool(item.strip())
+        return item in question.options
 
 
 QUESTIONNAIRE = Questionnaire(SURVEY_VERSION, SURVEY_SECTIONS)
