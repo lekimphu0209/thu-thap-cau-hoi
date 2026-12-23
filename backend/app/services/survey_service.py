@@ -70,8 +70,8 @@ class SurveyService:
             ],
         )
 
-    async def get_or_create(self, doctor_id: int) -> DoctorSurvey:
-        survey = await self._find(doctor_id)
+    async def get_or_create(self, doctor_id: int, *, lock: bool = False) -> DoctorSurvey:
+        survey = await self._find(doctor_id, lock=lock)
         if survey is None:
             survey = DoctorSurvey(
                 doctor_id=doctor_id, version=QUESTIONNAIRE.version, answers={}
@@ -81,7 +81,7 @@ class SurveyService:
         return survey
 
     async def save_draft(self, doctor_id: int, answers: dict) -> DoctorSurvey:
-        survey = await self.get_or_create(doctor_id)
+        survey = await self.get_or_create(doctor_id, lock=True)
         if survey.is_completed:
             raise ValidationFailedError("Khảo sát đã hoàn thành, không thể chỉnh sửa.")
         survey.answers = QUESTIONNAIRE.sanitize(answers)
@@ -90,7 +90,7 @@ class SurveyService:
         return survey
 
     async def submit(self, doctor_id: int, answers: dict) -> DoctorSurvey:
-        survey = await self.get_or_create(doctor_id)
+        survey = await self.get_or_create(doctor_id, lock=True)
         if survey.is_completed:
             return survey
 
@@ -161,8 +161,10 @@ class SurveyService:
         await self.db.flush()
         await self.db.refresh(survey)
 
-    async def _find(self, doctor_id: int) -> DoctorSurvey | None:
+    async def _find(self, doctor_id: int, *, lock: bool = False) -> DoctorSurvey | None:
         stmt = select(DoctorSurvey).where(DoctorSurvey.doctor_id == doctor_id)
+        if lock:
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     @staticmethod
